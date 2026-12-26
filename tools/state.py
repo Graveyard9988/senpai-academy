@@ -1,5 +1,6 @@
 """Optional Mentor state transitions for a single authorized 0.4 Markdown course."""
 import argparse
+from datetime import date
 from contextlib import contextmanager
 import hashlib
 import json
@@ -433,6 +434,16 @@ def transition(root, request=None, apply=False):
                 raise ValueError("Only one session per request")
             elif op == "close":
                 note = lesson.close(e, vault)
+                # Preserve the original day on a retry after an interrupted close.
+                if orphan is None or orphan.startswith(note):
+                    stamp = date.today().isoformat()
+                    if orphan is not None:
+                        suffix = orphan[len(note):]
+                        match = re.fullmatch(r"\n<!-- academy-date: (\d{4}-\d{2}-\d{2}) -->\n", suffix)
+                        if match:
+                            stamp = date.fromisoformat(match[1]).isoformat()
+                    if orphan != note:
+                        note += f"\n<!-- academy-date: {stamp} -->\n"
                 if lesson.verdict:
                     protocol["Check"] = "none"
                 records = records + [note]

@@ -57,6 +57,7 @@ class State(unittest.TestCase):
         session = self.root / "sessions/0001.md"
         text = session.read_text()
         self.assertIn("- Level: 2\n- Hint: 5", text)
+        self.assertRegex(text, r"<!-- academy-date: \d{4}-\d{2}-\d{2} -->\n$")
         self.assertIn("../Overview.md", text)
         saved = self.file.read_bytes()
         self.assertEqual(self.cli("--apply", data=body)["result"], "unchanged")

@@ -79,13 +79,19 @@ class Plus(unittest.TestCase):
         text = "[lesson.pdf | صفحه 5]\n" + "data " * 700 + " هدف"
         result = plus.prompt("هدف", text, True)
         self.assertIn("صفحه 5", result)
-        self.assertIn("هدف", json.loads(result.split("\n", 1)[1])["source"])
+        self.assertIn("هدف", result.rsplit("\nپرسش:", 1)[0])
 
     def test_compact(self):
         source = "other " * 3000 + "\n\nهدف"
         short = plus.prompt("هدف", source, True)
-        self.assertIn("هدف", json.loads(short.split("\n", 1)[1])["source"])
+        self.assertIn("هدف", short.rsplit("\nپرسش:", 1)[0])
         self.assertLess(len(short), len(plus.prompt("هدف", source, False)))
+
+    def test_plain_question(self):
+        self.assertIn("پرسش: ۲+۲ چند است؟", plus.prompt("۲+۲ چند است؟", "", True))
+        self.assertEqual(plus.prompt("2+2?", "", True), "2+2?")
+        with self.assertRaises(ValueError):
+            plus.prompt("  ", "source", False)
 
     def test_ollama(self):
         with patch("http.client.HTTPConnection") as cls:
@@ -121,3 +127,79 @@ def response(data):
     r = io.BytesIO(data)
     r.status = 200
     return r
+
+
+class Extensions(unittest.TestCase):
+    def test_reverse_and_cloze(self):
+        rows = plus.practice_cards(
+            {
+                "r": dict(format="reverse", front="a", back="b"),
+                "c": dict(
+                    format="cloze", front="{{c1::one}} {{c2::two::hint}}", back="count"
+                ),
+            }
+        )
+        self.assertEqual(rows["reverse:r"]["front"], "b")
+        self.assertEqual(rows["cloze:2:c"]["front"], "one […]")
+        self.assertEqual(len(rows), 4)
+
+    @unittest.skipUnless(find_spec("jdatetime"), "optional calendar")
+    def test_history_dates(self):
+        import os
+        import shutil
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "Courses/feedback"
+            shutil.copytree(COURSE, root)
+            session = root / "sessions/0001.md"
+            self.assertIn("۱ جلسهٔ بدون تاریخ", plus.report(root, date.today()))
+            with session.open("a", encoding="utf8") as f:
+                f.write("\n<!-- academy-date: 2025-03-21 -->\n")
+            os.utime(session, (1000, 1000))
+            self.assertIn("<b>۱</b>", plus.report(root, date(2025, 3, 23)))
+
+    @unittest.skipUnless(find_spec("anki"), "optional Anki")
+    def test_package(self):
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.object(sys, "path", [str(BASE.parent / "tools"), *sys.path]),
+        ):
+            import packages
+
+            root = Path(tmp)
+            src = root / "cards.jsonl"
+            src.write_text(
+                json.dumps(
+                    dict(
+                        id="a",
+                        skill="test",
+                        format="reverse",
+                        front="سلام",
+                        back="hello",
+                    )
+                )
+                + "\n",
+                encoding="utf8",
+            )
+            plus.convert(src, root / "one.apkg", True)
+            plus.convert(root / "one.apkg", root / "text.jsonl", False)
+            self.assertEqual(
+                json.loads((root / "text.jsonl").read_bytes())["format"], "reverse"
+            )
+            folder = root / "copy.ankidir"
+            plus.convert(root / "one.apkg", folder, False)
+            with packages.collection(folder) as col:
+                card = col.get_card(col.find_cards("")[0])
+                card.reps = 7
+                col.update_card(card)
+                col.media.write_data("sample.png", b"example")
+                note = card.note()
+                note.fields[1] += '<img src="sample.png">'
+                col.update_note(note)
+            plus.convert(folder, root / "two.apkg", True)
+            plus.convert(root / "two.apkg", root / "check.ankidir", False)
+            with packages.collection(root / "check.ankidir") as col:
+                self.assertEqual(
+                    (Path(col.media.dir()) / "sample.png").read_bytes(), b"example"
+                )
+                self.assertIn(7, [col.get_card(cid).reps for cid in col.find_cards("")])
