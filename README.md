@@ -6,6 +6,8 @@
 
 <p align="center"><strong>Learn anything with your AI agent.</strong></p>
 
+
+**Fork edition** · [Offline dashboard, FSRS, Anki, encrypted backups and local tutoring](tools/PLUS.fa.md) · Use the full Graveyard9988 checkout for these extras.
 **Open this repository in your agent** and tell it your goal. Build a Python app, order lunch in French, or study for a physics exam. SenPai Academy gives your agent teaching instructions in Markdown. It plans lessons, checks your work and helps you pick up where you stopped.
 
 <p align="center" dir="ltr">
