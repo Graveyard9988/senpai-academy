@@ -1,5 +1,6 @@
 """Read-only Academy Native import previews on invented collections."""
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -12,20 +13,23 @@ CARD = dict(id="c1", skill="time", format="basic", front="واحد زمان؟", 
 
 
 class Preview(unittest.TestCase):
-    def check(self, batch, existing=None, status=0):
+    def check(self, batch, existing=None, status=0, encoding="utf-8"):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp)
             args = [sys.executable, "-B", str(ROOT / "tools/cards.py"), "incoming"]
             for name, rows in (("incoming", batch), ("current", existing)):
                 if rows is None:
                     continue
-                lines = [row if isinstance(row, str) else json.dumps(row, ensure_ascii=False)
+                lines = [row if isinstance(row, (str, bytes)) else json.dumps(row, ensure_ascii=False)
                          for row in rows]
-                (path / name).write_text("\n".join(lines) + "\n", encoding="utf-8")
+                (path / name).write_bytes(b"".join(
+                    (line if isinstance(line, bytes) else line.encode("utf-8")) + b"\n"
+                    for line in lines))
             if existing is not None:
                 args.extend(["--against", "current"])
             before = {f.name: f.read_bytes() for f in path.iterdir()}
-            run = subprocess.run(args, cwd=path, capture_output=True, text=True, timeout=10)
+            run = subprocess.run(args, cwd=path, capture_output=True, text=True, timeout=10,
+                                 env=dict(os.environ, PYTHONIOENCODING=encoding))
             self.assertEqual(status, run.returncode, run.stderr + run.stdout)
             self.assertEqual(before, {f.name: f.read_bytes() for f in path.iterdir()})
             return run.stderr + run.stdout
@@ -70,3 +74,14 @@ class Preview(unittest.TestCase):
         self.assertIn("8 new", text)
         self.assertNotIn("PRIVATE", text)
         self.assertNotIn("delete", text)
+
+    def test_ascii_output_handles_persian_cards(self):
+        self.assertIn("1 new", self.check([CARD], encoding="ascii"))
+        self.assertIn("line 1", self.check(["bad"], status=1, encoding="ascii"))
+
+    def test_invalid_utf8_is_local_to_one_line(self):
+        output = self.check([CARD, b'PRIVATE\xff', dict(CARD, id="c2", front="other")], status=1)
+        self.assertIn("incoming line 2", output)
+        self.assertIn("2 new", output)
+        self.assertNotIn("PRIVATE", output)
+        self.assertNotIn(CARD["back"], output)

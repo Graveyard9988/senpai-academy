@@ -42,9 +42,11 @@ def scan(path, label, cards, cues):
         raise ValueError(f"{label} must be a regular file")
     unchanged = issues = 0
     start = len(cards)
-    with path.open(encoding="utf-8-sig") as source:
+    with path.open(encoding="utf-8-sig", errors="surrogateescape") as source:
         for index, line in enumerate(source, 1):
             try:
+                if any("\udc80" <= ch <= "\udcff" for ch in line):
+                    raise ValueError("invalid UTF-8")
                 card = parse(line)
                 key = card["id"]
                 if key in cards:
@@ -59,7 +61,7 @@ def scan(path, label, cards, cues):
                 cues.add(cue)
                 cards[key] = card
             except ValueError as exc:
-                print(f"{label} line {index} · {exc}", file=sys.stderr)
+                print(f"{label} line {index} | {exc}", file=sys.stderr)
                 issues += 1
     return len(cards) - start, unchanged, issues
 
@@ -80,7 +82,7 @@ def main():
     except ValueError as exc:
         print(exc, file=sys.stderr)
         return 1
-    print(f"Preview · {new} new · {unchanged} unchanged · {issues} need review. Nothing saved.")
+    print(f"Preview | {new} new | {unchanged} unchanged | {issues} need review. Nothing saved.")
     return int(issues > 0)
 
 
